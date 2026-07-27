@@ -1,0 +1,299 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "path": "devops-error-monitor",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "1e0e8077-c229-4314-aefe-04315fed4469",
+      "name": "Webhook Error Listener",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1264,
+        -32
+      ],
+      "webhookId": "devops-error-monitor",
+      "httpMethod": "POST",
+      "path": "devops/error-monitor",
+      "responseMode": "lastNode",
+      "options": {}
+    },
+    {
+      "parameters": {
+        "jsCode": "const results = [];\n\nfor (const item of $input.all()) {\n  const body = item.json;\n\n  const rawError = body.error || body.stack || body.message || '';\n  const firstLine = rawError.split('\\n')[0] || 'Unknown Error';\n  const matches = rawError.match(/at\\s+(.+)/g) || [];\n\n  results.push({\n    json: {\n      application: body.application || 'Unknown Application',\n      environment: body.environment || 'production',\n      severity: body.severity || 'error',\n      timestamp: body.timestamp || new Date().toISOString(),\n      errorTitle: firstLine,\n      stackTrace: rawError,\n      stackFrames: matches,\n      host: body.host || 'Unknown Host'\n    }\n  });\n}\n\nreturn results;"
+      },
+      "id": "8d8f99af-91d1-4b6b-aa64-5612d2509031",
+      "name": "Parse Stack Trace",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -992,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=YOUR_GEMINI_API_KEY",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [ { parts: [ { text: \"You are a DevOps debugging assistant. Analyze this server error and provide probable root causes, debugging steps, and recommended fixes in concise Markdown format.\\n\\nApplication: \" + $json.application + \"\\nEnvironment: \" + $json.environment + \"\\nHost: \" + $json.host + \"\\nError: \" + $json.errorTitle + \"\\n\\nStack Trace:\\n\" + $json.stackTrace } ] } ] }) }}",
+        "options": {}
+      },
+      "id": "00f6adaf-8bc2-4898-b6a6-c430fafea561",
+      "name": "AI Debug Assistant (Gemini)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        -688,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "YOUR_DISCORD_WEBHOOK_URL",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.plainText.toJsonString() }}",
+        "options": {}
+      },
+      "id": "606bdedd-650d-4fa4-89ca-e6891d9e4d73",
+      "name": "Send Discord Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        -48,
+        -128
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "onboarding@resend.dev",
+        "toEmail": "your-email@example.com",
+        "subject": "🚨 Production Error Detected",
+        "html": "=<h2>🚨 Production Error Detected</h2>\n<p><strong>App:</strong> {{ $('Parse Stack Trace').item.json.application }}</p>\n<p><strong>Environment:</strong> {{ $('Parse Stack Trace').item.json.environment }}</p>\n<p><strong>Error:</strong> {{ $('Parse Stack Trace').item.json.errorTitle }}</p>\n<h3>AI Diagnosis</h3>\n<pre>{{ $json.plainText }}</pre>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "430a2d96-e3b4-46d3-9d06-a83546926598",
+      "name": "Send Email Alert",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        -48,
+        80
+      ],
+      "webhookId": "3bc4392c-e043-464a-be8a-23c9045c3513",
+      "credentials": {
+        "smtp": {
+          "id": "YOUR_SMTP_CREDENTIAL_ID",
+          "name": "SMTP account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"status\":\"received\",\"processed\":true}",
+        "options": {}
+      },
+      "id": "aff6a868-7e7b-4e56-9e86-eacdfa4ced1b",
+      "name": "Webhook Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        288,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const results = [];\n\nfor (const item of $input.all()) {\n  // Grab the raw text from Gemini's response\n  let text = item.json.candidates?.[0]?.content?.parts?.[0]?.text || '';\n\n  if (text) {\n    text = text\n      // Remove code blocks (```code```)\n      .replace(/```[\\s\\S]*?```/g, '')\n      // Remove headers (# Header, ## Subheader)\n      .replace(/^#{1,6}\\s+/gm, '')\n      // Remove bold and italics (**text**, *text*, __text__, _text_)\n      .replace(/(\\*\\*|__)(.*?)\\1/g, '$2')\n      .replace(/(\\*|_)(.*?)\\1/g, '$2')\n      // Remove inline code (`code`)\n      .replace(/`([^`]+)`/g, '$1')\n      // Remove links ([text](url)) -> keeps just \"text\"\n      .replace(/\\[([^\\]]+)\\]\\([^\\)]+\\)/g, '$1')\n      // Remove blockquotes (> quote)\n      .replace(/^\\s*>\\s+/gm, '')\n      // Remove bullet list markers (*, -, +)\n      .replace(/^\\s*[\\*\\-\\+]\\s+/gm, '')\n      // Remove numbered list markers (1., 2.)\n      .replace(/^\\s*\\d+\\.\\s+/gm, '')\n      // Clean up extra blank lines\n      .replace(/\\n{3,}/g, '\\n\\n')\n      .trim();\n  }\n\n  results.push({\n    json: {\n      plainText: text\n    }\n  });\n}\n\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -432,
+        -32
+      ],
+      "id": "337b5941-0f41-4333-966d-e5e8df00b8d8",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "content": "📌 WORKFLOW #2: DEVOPS INCIDENT MONITOR & AI DIAGNOSTIC\n---\nOVERVIEW:\nThis workflow captures automated error payloads, parses stack trace frames,\nand uses Google Gemini AI to perform automated root-cause analysis and \ngenerate actionable remediation steps. Diagnoses are dispatched in parallel\nvia Discord webhooks and SMTP email alerts.\n\nWORKFLOW PIPELINE:\n1. Webhook Error Listener   --> Receives incoming crash/error POST payload.\n2. Parse Stack Trace        --> Normalizes error logs & extracts stack frames.\n3. AI Debug Assistant       --> Sends context to Gemini 2.5 Flash for diagnosis.\n4. Clean AI Markdown        --> Strips AI Markdown formatting into clean plain text.\n5. Discord & Email Alerts   --> Fanned-out parallel multi-channel notifications.\n6. Webhook Response         --> Returns standard HTTP 200 JSON receipt.",
+        "height": 480,
+        "width": 624
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -1328,
+        -528
+      ],
+      "typeVersion": 1,
+      "id": "8081898d-3dd7-48bf-986c-78c5dae447bc",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "⚙️ SETUP & CREDENTIALS GUIDE\n---\n\n1. WEBHOOK RESPONSE MODE:\n   - Ensure \"Webhook Error Listener\" has Response Mode set to:\n     `Using 'Respond to Webhook' Node`\n\n2. GOOGLE GEMINI API SETUP:\n   - Update URL in \"AI Debug Assistant (Gemini)\":\n     `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=YOUR_API_KEY`\n\n3. DISCORD NOTIFICATIONS:\n   - Paste your Discord Channel Webhook URL into the \"Send Discord Alert\" HTTP Request node.\n\n4. EMAIL (RESEND / SMTP):\n   - Configure SMTP Credentials in \"Send Email Alert\":\n     • Host: smtp.resend.com | Port: 465 (SSL)\n     • From Email: onboarding@resend.dev (Testing) OR verified domain email.\n     • To Email: Your verified recipient inbox.",
+        "height": 432,
+        "width": 976,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -688,
+        -528
+      ],
+      "typeVersion": 1,
+      "id": "35a90d18-ab25-462a-b979-f4dda686db67",
+      "name": "Sticky Note1"
+    }
+  ],
+  "connections": {
+    "Webhook Error Listener": {
+      "main": [
+        [
+          {
+            "node": "Parse Stack Trace",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Stack Trace": {
+      "main": [
+        [
+          {
+            "node": "AI Debug Assistant (Gemini)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Debug Assistant (Gemini)": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Discord Alert": {
+      "main": [
+        [
+          {
+            "node": "Webhook Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email Alert": {
+      "main": [
+        [
+          {
+            "node": "Webhook Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Send Discord Alert",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send Email Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {
+    "Webhook Error Listener": [
+      {
+        "headers": {
+          "host": "YOUR_N8N_DOMAIN",
+          "connection": "keep-alive",
+          "cache-control": "max-age=0",
+          "sec-ch-ua": "\"Not;A=Brand\";v=\"8\", \"Chromium\";v=\"150\", \"Brave\";v=\"150\"",
+          "sec-ch-ua-mobile": "?0",
+          "sec-ch-ua-platform": "\"Windows\"",
+          "upgrade-insecure-requests": "1",
+          "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36",
+          "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
+          "sec-gpc": "1",
+          "accept-language": "en-US,en;q=0.8",
+          "sec-fetch-site": "none",
+          "sec-fetch-mode": "navigate",
+          "sec-fetch-user": "?1",
+          "sec-fetch-dest": "document",
+          "accept-encoding": "gzip, deflate, br, zstd",
+          "cookie": "REDACTED_COOKIE_DATA"
+        },
+        "params": {},
+        "query": {},
+        "body": {},
+        "webhookUrl": "http://YOUR_N8N_DOMAIN/webhook-test/devops-error-monitor",
+        "executionMode": "test"
+      }
+    ],
+    "AI Debug Assistant (Gemini)": [
+      {
+        "candidates": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "This scenario represents an unidentified application failure where debugging must start by establishing visibility.\n\n---\n\n### Probable Root Causes\n\n1. **Logging & Monitoring System Failure:** Primary culprit. Application logs or monitoring agents are failing before reporting errors.\n2. **Application Startup Failure:** Hard crash occurring before logging routines initialize.\n3. **Underlying Infrastructure Issue:** Host unhealthy or experiencing OOM/network failures."
+                }
+              ],
+              "role": "model"
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 52,
+          "candidatesTokenCount": 1275,
+          "totalTokenCount": 2558,
+          "modelVersion": "gemini-2.5-flash",
+          "responseId": "REDACTED_RESPONSE_ID"
+        }
+      }
+    ]
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "REDACTED_INSTANCE_ID"
+  }
+}

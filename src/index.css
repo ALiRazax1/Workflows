@@ -1,0 +1,111 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    font-family:
+      "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+      Helvetica, Arial, sans-serif;
+  }
+
+  ::selection {
+    background-color: rgb(99 102 241 / 0.35);
+    color: rgb(248 250 252);
+  }
+
+  /* Dark, slim scrollbar */
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: rgb(2 6 23);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgb(51 65 85 / 0.6);
+    border-radius: 9999px;
+    border: 2px solid rgb(2 6 23);
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgb(71 85 105 / 0.8);
+  }
+}
+
+@layer utilities {
+  /* Animated flow-line dash for canvas edges */
+  @keyframes flow-dash {
+    to {
+      stroke-dashoffset: -24;
+    }
+  }
+  .flow-line {
+    stroke-dasharray: 6 6;
+    animation: flow-dash 0.9s linear infinite;
+  }
+
+  /* Node pulse ring */
+  @keyframes node-pulse {
+    0% {
+      transform: scale(1);
+      opacity: 0.55;
+    }
+    70% {
+      transform: scale(1.6);
+      opacity: 0;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+  .node-pulse::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    border: 1px solid currentColor;
+    animation: node-pulse 2.4s ease-out infinite;
+  }
+
+  /* Marching badge shimmer for the active card */
+  @keyframes border-sheen {
+    0% {
+      background-position: 200% 0;
+    }
+    100% {
+      background-position: -200% 0;
+    }
+  }
+
+  .modal-rise {
+    animation: modal-rise 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  @keyframes modal-rise {
+    from {
+      opacity: 0;
+      transform: translateY(14px) scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  .fade-in {
+    animation: fade-in 0.2s ease-out both;
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}

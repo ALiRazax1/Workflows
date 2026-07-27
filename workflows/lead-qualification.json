@@ -1,0 +1,336 @@
+ {
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "new-lead-email",
+        "options": {}
+      },
+      "id": "2ad835e8-172d-4c98-b0eb-6aeac522cd9a",
+      "name": "Lead Webhook1",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1056,
+        192
+      ],
+      "webhookId": "18ea1a52-4c00-40fa-ae83-7b85738d55ab"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=YOUR_GEMINI_API_KEY",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"generationConfig\": {\n    \"responseMimeType\": \"application/json\"\n  },\n  \"contents\": [\n    {\n      \"role\": \"user\",\n      \"parts\": [\n        {\n          \"text\": \"You are a B2B lead qualification assistant. Analyze the company website and estimate business size. Return ONLY JSON with keys: company, businessSize, score, summary. businessSize must be Small, Medium, or Enterprise. score must be an integer between 0 and 100.\\n\\nLead Details:\\nLead Name: {{ $json.body.name }}\\nEmail: {{ $json.body.email }}\\nCompany Website: {{ $json.body.website }}\"\n        }\n      ]\n    }\n  ]\n}",
+        "options": {}
+      },
+      "id": "e0885e6d-5a94-40c8-8075-b0a948dc23ee",
+      "name": "Analyze Company1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -736,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = [];\n\nfor (const item of $input.all()) {\n  let rawText = item.json.candidates?.[0]?.content?.parts?.[0]?.text ?? '{}';\n  rawText = rawText.replace(/```json\\s*|```/g, '').trim();\n  \n  let analysis = {};\n  try {\n    analysis = JSON.parse(rawText);\n  } catch (err) {\n    analysis = {\n      company: 'Unknown',\n      businessSize: 'Small',\n      score: 0,\n      summary: 'Failed to parse AI response.'\n    };\n  }\n\n  const webhookData = $(\"Lead Webhook1\").first().json.body || {};\n  \n  const fullName = webhookData.name || 'Unknown Lead';\n  const nameParts = fullName.trim().split(' ');\n  const firstName = nameParts[0] || 'Unknown';\n  const lastName = nameParts.slice(1).join(' ') || 'Lead';\n\n  items.push({\n    json: {\n      lead: {\n        rawName: fullName,\n        firstName: firstName,\n        lastName: lastName,\n        email: webhookData.email || '',\n        website: webhookData.website || ''\n      },\n      analysis: {\n        company: analysis.company || 'Unknown',\n        businessSize: analysis.businessSize || 'Small',\n        score: Number(analysis.score) || 0,\n        summary: analysis.summary || ''\n      }\n    }\n  });\n}\n\nreturn items;"
+      },
+      "id": "3fe3fb16-69b9-4b6b-943f-d2ef0f6a71bb",
+      "name": "Parse Analysis1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -416,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "combinator": "or",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.analysis.score }}",
+              "operator": {
+                "type": "number",
+                "operation": "largerEqual"
+              },
+              "rightValue": 80
+            },
+            {
+              "leftValue": "={{ $json.analysis.businessSize }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "Enterprise"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "7e94852d-e003-44da-b959-ffa8b902eba8",
+      "name": "High Value?1",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -112,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "YOUR_SLACK_CHANNEL_OR_USER_ID",
+          "mode": "id"
+        },
+        "text": "=🔥 High-Value Lead Alert!\nName: {{ $json.lead.firstName }} {{ $json.lead.lastName }}\nCompany: {{ $json.analysis.company }} ({{ $json.analysis.businessSize }})\nScore: {{ $json.analysis.score }}/100\nSummary: {{ $json.analysis.summary }}",
+        "otherOptions": {}
+      },
+      "id": "0cc1ce26-e213-4f50-85a7-d3a68904833e",
+      "name": "Notify Premium Slack1",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        160,
+        -128
+      ],
+      "webhookId": "c21958fb-c531-44a7-b99a-cf8d7fb7506c",
+      "credentials": {
+        "slackApi": {
+          "id": "YOUR_SLACK_CREDENTIAL_ID",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "appToken",
+        "email": "={{ $json.lead.email }}",
+        "additionalFields": {
+          "firstName": "={{ $json.lead.firstName }}",
+          "lastName": "={{ $json.lead.lastName }}"
+        },
+        "options": {}
+      },
+      "id": "ebb31580-9029-4c49-bddc-e417f9d822de",
+      "name": "Create HubSpot Contact1",
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2,
+      "position": [
+        176,
+        144
+      ],
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "YOUR_HUBSPOT_CREDENTIAL_ID",
+          "name": "HubSpot account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "appToken",
+        "email": "={{ $json.lead.email }}",
+        "additionalFields": {
+          "firstName": "={{ $json.lead.firstName }}",
+          "lastName": "={{ $json.lead.lastName }}"
+        },
+        "options": {}
+      },
+      "id": "8f12e263-1b99-417c-b666-31aa9608470b",
+      "name": "Create Standard Contact1",
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2,
+      "position": [
+        208,
+        336
+      ],
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "YOUR_HUBSPOT_CREDENTIAL_ID",
+          "name": "HubSpot account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "⚙️ SETUP & CREDENTIALS GUIDE\n---\n\n1. WEBHOOK TRIGGER SETUP:\n   - Path: `new-lead-email`\n   - Test Payload format (POST):\n     {\n       \"name\": \"Jane Doe\",\n       \"email\": \"jane.doe@example.com\",\n       \"website\": \"https://example.com\"\n     }\n\n2. GOOGLE GEMINI API SETUP:\n   - In \"Analyze Company\" (HTTP Request Node), replace `YOUR_GEMINI_API_KEY` in the URL:\n     `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=YOUR_API_KEY`\n\n3. SLACK INTEGRATION:\n   - Authenticate \"Notify Premium Slack\" node with your Slack API Credentials / OAuth Token.\n   - Select your target Slack Channel/DM ID (e.g., `YOUR_SLACK_CHANNEL_OR_USER_ID`).\n\n4. HUBSPOT CRM INTEGRATION:\n   - Authenticate both \"Create HubSpot Contact\" and \"Create Standard Contact\" using your HubSpot Private App Token.\n   - Ensures `email`, `firstName`, `lastName`, and `company` are mapped from `Parse Analysis`.",
+        "height": 304,
+        "width": 560
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -1168,
+        -128
+      ],
+      "typeVersion": 1,
+      "id": "f2dcc52c-d771-48e9-b57f-9226320ceee7",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "📌 WORKFLOW #3: AI LEAD ENRICHMENT & QUALIFICATION ENGINE\n---\nOVERVIEW:\nThis workflow captures raw lead submissions, uses Google Gemini 2.5 Flash to \nevaluate the company website and assign a qualification score (0-100), \nand conditionally routes high-value leads to Slack and HubSpot CRM in parallel.\n\nWORKFLOW PIPELINE:\n1. Lead Webhook             --> Captures incoming lead POST payload (Name, Email, Domain).\n2. Analyze Company          --> Sends domain context to Gemini 2.5 Flash for evaluation.\n3. Parse Analysis           --> Sanitizes AI JSON, splits full names, & merges lead context.\n4. High Value? (IF Node)    --> Evaluates Score >= 80 OR Business Size == \"Enterprise\".\n5. High-Value Path (True)   --> Parallel trigger to Slack Alert & HubSpot CRM Contact Creation.\n6. Standard Path (False)    --> Creates standard contact in HubSpot CRM (No Slack noise).",
+        "height": 304,
+        "width": 576,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -608,
+        -128
+      ],
+      "typeVersion": 1,
+      "id": "b7c026df-c45c-4688-ad71-723db43677c1",
+      "name": "Sticky Note1"
+    }
+  ],
+  "connections": {
+    "Lead Webhook1": {
+      "main": [
+        [
+          {
+            "node": "Analyze Company1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Company1": {
+      "main": [
+        [
+          {
+            "node": "Parse Analysis1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Analysis1": {
+      "main": [
+        [
+          {
+            "node": "High Value?1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "High Value?1": {
+      "main": [
+        [
+          {
+            "node": "Notify Premium Slack1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Create HubSpot Contact1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create Standard Contact1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {
+    "Lead Webhook1": [
+      {
+        "headers": {
+          "host": "YOUR_N8N_DOMAIN",
+          "connection": "keep-alive",
+          "content-length": "117",
+          "sec-ch-ua-platform": "\"Windows\"",
+          "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36",
+          "accept": "application/json, text/plain, */*",
+          "sec-ch-ua": "\"Not;A=Brand\";v=\"8\", \"Chromium\";v=\"150\", \"Brave\";v=\"150\"",
+          "content-type": "application/json",
+          "sec-ch-ua-mobile": "?0",
+          "sec-gpc": "1",
+          "accept-language": "en-US,en;q=0.8",
+          "origin": "https://apirequest.io",
+          "sec-fetch-site": "cross-site",
+          "sec-fetch-mode": "cors",
+          "sec-fetch-dest": "empty",
+          "accept-encoding": "gzip, deflate, br, zstd"
+        },
+        "params": {},
+        "query": {},
+        "body": {
+          "name": "Jane Doe",
+          "email": "jane.doe@example.com",
+          "website": "https://example.com"
+        },
+        "webhookUrl": "http://YOUR_N8N_DOMAIN/webhook-test/new-lead-email",
+        "executionMode": "test"
+      }
+    ],
+    "Analyze Company1": [
+      {
+        "candidates": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "{\n  \"company\": \"Example Corp\",\n  \"businessSize\": \"Enterprise\",\n  \"score\": 98,\n  \"summary\": \"Example Corp is a globally recognized platform. Their extensive reach firmly categorizes them as an Enterprise-level business.\"\n}"
+                }
+              ],
+              "role": "model"
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 90,
+          "candidatesTokenCount": 121,
+          "totalTokenCount": 623,
+          "promptTokensDetails": [
+            {
+              "modality": "TEXT",
+              "tokenCount": 90
+            }
+          ],
+          "thoughtsTokenCount": 412,
+          "serviceTier": "standard"
+        },
+        "modelVersion": "gemini-2.5-flash",
+        "responseId": "REDACTED_RESPONSE_ID"
+      }
+    ]
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "REDACTED_INSTANCE_ID"
+  }
+}

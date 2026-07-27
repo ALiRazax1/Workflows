@@ -1,0 +1,385 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {}
+          ]
+        }
+      },
+      "id": "c0b95389-be87-454e-8dc3-1e5cfce0084f",
+      "name": "Every 5 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        368,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://YOUR_SUPABASE_PROJECT_ID.supabase.co/rest/v1/content?status=eq.Ready%20to%20Publish&select=*",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "id": "87937278-887b-4a36-87f3-e75fbf38f407",
+      "name": "Fetch Ready Content",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        608,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e461b00d-2e70-4f44-afb8-ee2785c4a92e",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "f159e903-5365-4fd8-9430-2ea33716f325",
+      "name": "Has Records",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        848,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "=id",
+        "include": "allOtherFields",
+        "options": {}
+      },
+      "id": "69ad0efd-807c-4f85-a923-ef92fc96e209",
+      "name": "Split Content Items",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        1104,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Extract text reliably across direct or LangChain LLM schemas\nlet text = \"\";\n\nif (typeof $json === 'string') {\n  text = $json;\n} else if ($json.content?.parts?.[0]?.text) {\n  text = $json.content.parts[0].text;\n} else if ($json.text) {\n  text = $json.text;\n} else if ($json.output) {\n  text = typeof $json.output === 'object' ? JSON.stringify($json.output) : String($json.output);\n} else {\n  text = JSON.stringify($json);\n}\n\n// Strip markdown standard tags if LLM outputs markdown fences\ntext = text.replace(/```json/gi, '').replace(/```/g, '').trim();\n\n// Safely attempt JSON parsing\nlet parsed = {};\ntry {\n  parsed = JSON.parse(text);\n} catch (e) {\n  parsed = {};\n}\n\n// Retain parent metadata if exists\nconst parentItem = $('Fetch Ready Content').item?.json || {};\nconst id = parentItem.id || $json.id \u000bert{}\u000bert{} \"content-123\";\nconst assetUrl = parentItem.asset_url \u000bert{}\u000bert{} $json.assetUrl || \"\";\n\nreturn {\n  json: {\n    id: id,\n    assetUrl: assetUrl,\n    linkedin: parsed.linkedin || $json.text,\n    twitter: parsed.twitter \u000bert{}\u000bert{} $json.text,\n    facebook: parsed.facebook || $json.text,\n    instagram: parsed.instagram \u000bert{}\u000bert{} $json.text\n  }\n};"
+      },
+      "id": "103ab536-84c0-478c-94e5-a328393cd4bf",
+      "name": "Normalize Content",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1600,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_WEBHOOK_URL_HERE",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "URL",
+              "value": "={{ $json.assetUrl }}"
+            },
+            {
+              "name": "Twitter",
+              "value": "={{ $json.twitter.parseJson().linkedin }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "6b1b3eca-4684-4fe0-b219-7227ce259dbf",
+      "name": "Publish LinkedIn",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1872,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_WEBHOOK_URL_HERE",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "URL",
+              "value": "={{ $json.assetUrl }}"
+            },
+            {
+              "name": "Twitter",
+              "value": "={{ $json.twitter.parseJson().twitter }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "518eaedc-d786-40c7-b716-795ec8be93ff",
+      "name": "Publish X",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1872,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_WEBHOOK_URL_HERE",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "URL",
+              "value": "={{ $json.assetUrl }}"
+            },
+            {
+              "name": "Facebok",
+              "value": "={{ $json.twitter.parseJson().facebook }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "1990ef71-9416-4dba-9ece-92544ee4fc7c",
+      "name": "Publish Facebook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1872,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_WEBHOOK_URL_HERE",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "URL",
+              "value": "={{ $json.assetUrl }}"
+            },
+            {
+              "name": "Instagram",
+              "value": "={{ $json.twitter.parseJson().instagram }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e881b840-5b93-409e-8cf6-3a8740e15f7a",
+      "name": "Publish Instagram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1872,
+        608
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://YOUR_WEBHOOK_URL_HERE/{{ $('Normalize Content').item.json.id }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"status\":\"Published\"}",
+        "options": {}
+      },
+      "id": "dc328d0a-7c2b-475c-9b44-fb1e9d9db374",
+      "name": "Mark Published",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2160,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "models/gemini-3-flash-preview"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=You are an expert Social Media Manager and Content Strategist. Your task is to take raw content/article data and reframe it into 4 distinct, highly engaging social media posts optimized for specific platforms.\n\n### INPUT CONTENT:\nTitle/Topic: {{ $json.title }}\nAsset URL: {{$json.asset_url }}\n\n\n### PLATFORM SPECIFICATIONS:\n1. LinkedIn: Professional, insightful tone. Break text into scannable 1-2 sentence paragraphs. Include 3-4 industry-relevant hashtags at the bottom.\n2. Twitter (X): Punchy, direct hook under 280 characters. Include 1-2 strong hashtags and a strong call-to-action.\n3. Facebook: Conversational, community-focused tone. Medium length with line breaks and subtle emoji usage.\n4. Instagram: Visual-first caption style. Engaging first-line hook, relatable narrative tone, clean spacing, and a cluster of 5-8 relevant hashtags.\n\n### OUTPUT FORMAT REQUIREMENTS:\nYou MUST output ONLY a valid, raw JSON object. Do NOT wrap it in markdown code fences (no ```json). Do NOT include preamble or explanation text.\n\nThe JSON object must strictly follow this key structure:\n{\n  \"linkedin\": \"Full formatted post string for LinkedIn...\",\n  \"twitter\": \"Full formatted post string for Twitter...\",\n  \"facebook\": \"Full formatted post string for Facebook...\",\n  \"instagram\": \"Full formatted post string for Instagram...\"\n}"
+            }
+          ]
+        },
+        "jsonOutput": true,
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1280,
+        416
+      ],
+      "id": "bbc1a0b9-ea7c-464f-929d-bbcae42db0da",
+      "name": "Message a model"
+    }
+  ],
+  "connections": {
+    "Every 5 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Fetch Ready Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Ready Content": {
+      "main": [
+        [
+          {
+            "node": "Has Records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Records": {
+      "main": [
+        [
+          {
+            "node": "Split Content Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Content Items": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Content": {
+      "main": [
+        [
+          {
+            "node": "Publish LinkedIn",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Publish X",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Publish Facebook",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Publish Instagram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Publish LinkedIn": {
+      "main": [
+        [
+          {
+            "node": "Mark Published",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Publish X": {
+      "main": [
+        [
+          {
+            "node": "Mark Published",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Publish Facebook": {
+      "main": [
+        [
+          {
+            "node": "Mark Published",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Publish Instagram": {
+      "main": [
+        [
+          {
+            "node": "Mark Published",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "Normalize Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
